@@ -41,6 +41,18 @@ The names must be the same on every machine (they are yours: `work`, `home`, …
 After a switch, the one command line in `~/.config/hopper/switched` is run with the old and the new name
 (for instance to tell running sessions to take up what a spent account interrupted).
 
+## A machine that cannot follow says so
+
+`auto` never stays on the old account in silence. When no name the pick command prints is usable here (the
+announced account was never signed in on this machine), or when it prints nothing at all, `auto` writes a
+`NOT FOLLOWING` line on its error output and exits 3.
+
+And so that someone else can see it: at every run, `auto` hands the one command line in
+`~/.config/hopper/report` ONE argument, the account this machine is really on and how it stands —
+`<name> ok`, `<name> behind <wanted>` or `<name> nopick`. Point it at a store whose entries expire after a
+few minutes: a machine that reports `behind`, or that stops reporting (its timer died), is then visible from
+anywhere.
+
 ## Install
 
 ```

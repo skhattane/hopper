@@ -97,6 +97,13 @@ lock() { # one switch at a time
   if command -v flock >/dev/null 2>&1; then exec 9>"$C/lock"; flock -n 9
   else mkdir "$C/lock.d" 2>/dev/null && trap 'rmdir "$C/lock.d" 2>/dev/null' EXIT; fi
 }
+report() { # <one line>: tell whoever watches which account this machine is REALLY on, at every run of « auto »
+  # (~/.config/hopper/report: a command line that receives ONE argument — « <account in use> ok », « <account in
+  # use> behind <wanted> » or « <account in use> nopick »). Sent every minute by the timer, so a watcher that
+  # stops hearing a machine knows its timer died; give the watcher's store an expiry of a few minutes.
+  rp=$(head -1 "$C/report" 2>/dev/null); [ -n "$rp" ] || return 0
+  sh -c "$rp \"\$1\"" report "$1" >/dev/null 2>"$C/report.err" || echo "hopper: the « report » command failed (see $C/report.err)" >&2
+}
 case "${1:-}" in
   adopt) okname "${2:-}"; [ "$(field "" loggedIn)" = true ] || { echo "hopper: this machine is not signed in" >&2; exit 1; }
     mkdir -p "$A/$2"; chmod 700 "$A/$2"; printf '%s\n' "$2" >"$C/active"; echo "in use now: $2" ;;
@@ -149,7 +156,20 @@ case "${1:-}" in
       case "$n" in *[!a-z0-9-]*|"") continue;; esac
       if [ "$n" = "$cur" ] || { store_has "$n" && [ "$(field "$A/$n" loggedIn)" = true ]; }; then want=$n; break; fi
     done
-    [ -n "$want" ] || { echo "the pick command named no account usable here; staying on $cur"; exit 0; }
+    # A machine that cannot be where the pick command points says so, loudly: a line on the error output, the
+    # report below, and exit 3 — it never stays on the old account in silence (2026-11-25: a follower sat four
+    # hours on a spent account, and nothing anywhere said it had not followed).
+    if [ -z "$want" ]; then
+      lead=""; for n in $names; do case "$n" in *[!a-z0-9-]*|"") continue;; esac; lead=$n; break; done
+      if [ -z "$lead" ]; then
+        report "$cur nopick"
+        echo "hopper: NOT FOLLOWING: the pick command printed no account name (it failed, or no account is usable anywhere); staying on $cur" >&2
+      else
+        report "$cur behind $lead"
+        echo "hopper: NOT FOLLOWING: the pick command wants $lead, which has no sign-in on this machine (hopper add $lead); staying on $cur" >&2
+      fi
+      exit 3
+    fi
     # Tell others, if this machine is the one that announces (~/.config/hopper/announce: a command line
     # that receives the name as its last argument). Only when the name changed since the last announcement.
     ann=$(head -1 "$C/announce" 2>/dev/null)
@@ -157,8 +177,11 @@ case "${1:-}" in
       if sh -c "$ann \"\$1\"" announce "$want" >/dev/null 2>"$C/announce.err"; then printf '%s\n' "$want" >"$C/announced"
       else echo "hopper: could not announce $want (see $C/announce.err); it will be tried again" >&2; fi
     fi
-    [ "$want" != "$cur" ] || { echo "staying on $want"; exit 0; }
-    exec "$0" to "$want" ;;
+    [ "$want" != "$cur" ] || { report "$cur ok"; echo "staying on $want"; exit 0; }
+    "$0" to "$want"; rc=$?
+    now=$(active)
+    if [ "$now" = "$want" ]; then report "$now ok"; else report "$now behind $want"; echo "hopper: NOT FOLLOWING: the switch to $want did not happen; still on $now" >&2; fi
+    exit $rc ;;
   prefer) # prefer <name>|none — try this account first while the pick command still lists it (it is still usable)
     case "${2:-}" in
       "") echo "prefers: $(head -1 "$C/prefer" 2>/dev/null || true)" ;;
